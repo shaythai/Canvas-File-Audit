@@ -1,0 +1,52 @@
+# Install Canvas File Audit
+
+Canvas File Audit opens from an instructor’s course navigation. LTI 1.3 verifies the launch and supplies the course context. A separate Canvas OAuth2 API Developer Key provides read-only access to the content in that course. A Canvas root-account administrator must enable both keys.
+
+## Host the deployment kit
+
+Deploy the included Dockerfile or run the app on Node.js 22 or later. For a Node deployment, run `npm ci`, copy `.env.example` to `.env`, and run `npm start`. On Docker, provide those settings as runtime environment variables.
+
+- Set `APP_ORIGIN` to the app’s public HTTPS origin, for example `https://file-audit.example.edu`. Terminate TLS at your hosting provider or reverse proxy and forward requests to the application port, which defaults to 3000. Allow up to 200 seconds for scan requests.
+- Set `CANVAS_ORIGIN` to your school’s Canvas HTTPS origin. The sample issuer, authorization URL, and JWKS URL are for Instructure-hosted production Canvas. For beta, test, or self-hosted Canvas, set `LTI_ISSUER`, `LTI_AUTHORIZE_URL`, and `LTI_JWKS_URL` to your environment’s trusted values.
+- Keep the Canvas client secret in your host’s secret settings or a local untracked `.env`. Run a single Node process. Browser transactions and access tokens are held in process memory and expire, and a restart requires instructors to relaunch from Canvas. The app discards the refresh token. It does not persist scan results or download file contents.
+- Keep `/lti/login`, `/lti/launch`, `/oauth/callback`, `/lti/jwks`, and `/lti/config.json` reachable at the public origin. Canvas authentication protects the live audit; the public home page contains only sample data. The Canvas course navigation entry opens in a new tab.
+
+## Register the LTI Developer Key
+
+1. In Canvas Admin, open **Developer Keys**, then **+ Developer Key → + LTI Key**.
+2. Choose the method **Enter URL** and use `https://YOUR-APP-HOST/lti/config.json`. For manual JSON, fetch and paste the same document. If prompted, set the redirect URI to `https://YOUR-APP-HOST/lti/launch`.
+3. Save and switch the LTI key **On**. Copy the Client ID to `LTI_CLIENT_ID`.
+4. In the pilot Canvas course, open **Settings → Apps → View App Configurations → + App**, select **By Client ID**, and install the tool. Retrieve the deployment ID from the app configuration details and put it in `LTI_DEPLOYMENT_IDS`. Separate multiple authorized deployments with commas.
+5. Confirm **File Audit** is visible under **Settings → Navigation** and that the placement opens in a new tab. The configuration requests Canvas’s course and user ID substitutions. The app uses the signed user ID to verify that the instructor authorizing the Canvas API is the person who launched the tool.
+
+## Register the Canvas API Developer Key
+
+In Canvas Admin, open **Developer Keys → + Developer Key → + API Key**. Set the redirect URI to `https://YOUR-APP-HOST/oauth/callback`. Enable **Enforce Scopes** and **Allow Include Parameters**, grant the following read-only scopes, save, and switch the key **On**. Store the key’s client ID and secret as `CANVAS_API_CLIENT_ID` and `CANVAS_API_CLIENT_SECRET`, then restart or redeploy the Node app.
+
+```text
+url:GET|/api/v1/courses/:id
+url:GET|/api/v1/courses/:course_id/files
+url:GET|/api/v1/courses/:course_id/folders
+url:GET|/api/v1/courses/:course_id/assignments
+url:GET|/api/v1/courses/:course_id/pages
+url:GET|/api/v1/courses/:course_id/pages/:url_or_id
+url:GET|/api/v1/courses/:course_id/discussion_topics
+url:GET|/api/v1/courses/:course_id/modules
+url:GET|/api/v1/courses/:course_id/modules/:module_id/items
+url:GET|/api/v1/courses/:course_id/quizzes
+url:GET|/api/v1/courses/:course_id/quizzes/:quiz_id/questions
+url:GET|/api/quiz/v1/courses/:course_id/quizzes/:assignment_id
+url:GET|/api/quiz/v1/courses/:course_id/quizzes/:assignment_id/items
+```
+
+Launch **File Audit** from the pilot course as an instructor, authorize Canvas access, and select **Run scan**. Verify that a known page attachment and module file both show as linked, a fixture with no links appears in the review list, and a student cannot launch. If Canvas shows missing coverage, expand **Scan coverage** to see the source and error.
+
+## What the results mean
+
+The scanner checks Canvas file links and embeds in assignment descriptions, pages, discussion and announcement prompts and attachments, the syllabus, direct module file items, and quiz content returned by the Classic and New Quizzes APIs. It includes unpublished content when the instructor’s Canvas API permissions make it available.
+
+**No references** means the scanner found no link in the supported sources it could read. Links inside uploaded documents, content in other courses, discussion replies, student work, third-party tools, and question bank content the API does not expose are outside the scan. If a supported source fails or a quiz may contain unexposed bank questions, files without detected links get **Needs review** status. The app never modifies Canvas files or course content.
+
+- [Canvas LTI Developer Key configuration](https://developerdocs.instructure.com/services/canvas/external-tools/lti/file.lti_dev_key_config)
+- [Canvas LTI launch flow](https://developerdocs.instructure.com/services/canvas/external-tools/lti/file.lti_launch_overview)
+- [Canvas OAuth2 Developer Keys and scopes](https://developerdocs.instructure.com/services/canvas/oauth2/file.developer_keys)
