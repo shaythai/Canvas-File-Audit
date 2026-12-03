@@ -51,6 +51,10 @@ url:GET|/api/quiz/v1/courses/:course_id/quizzes/:assignment_id/items
 
 Launch **File Audit** from the pilot course as an instructor, authorize Canvas access, and select **Run scan**. Verify that a known page attachment and module file both show as linked, a fixture with no links appears in the review list, and a student cannot launch. If Canvas shows missing coverage, expand **Scan coverage** to see the source and error.
 
+### If Canvas omits the syllabus
+
+On the API Developer Key used by `CANVAS_API_CLIENT_ID`, open **Edit**, check **Allow Include Parameters**, and save. Make the change in the Canvas environment where you run the scan. Close the File Audit tab and launch it again from the course so it uses a fresh authorization. Run the scan again. Canvas may return an empty value for a blank syllabus. If the API leaves out the field entirely, File Audit keeps syllabus coverage incomplete. [Canvas API include parameters](https://developerdocs.instructure.com/services/canvas/oauth2/file.developer_keys#canvas-api-includes)
+
 ## What the results mean
 
 The scanner checks Canvas file links and embeds in assignment descriptions, pages, discussion and announcement prompts and attachments, the syllabus, direct module file items, and quiz content returned by the Classic and New Quizzes APIs. It includes unpublished content when the instructor’s Canvas API permissions make it available.

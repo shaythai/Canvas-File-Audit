@@ -19,7 +19,7 @@ test('detects Canvas links, embeds, and API endpoints without counting unrelated
   assert.deepEqual([...fileReferences(content, '7', origin, '/courses/7/pages/biology')].sort(), ['1', '2', '3', '4', '5', '6']);
 });
 
-function fixture(failedSource) {
+function fixture(failedSource, course = { name: 'Biology', syllabus_body: '<a href="/files/8">Syllabus</a>' }) {
   const inventory = Array.from({ length: 10 }, (_, i) => ({
     id: i + 1, display_name: 'File ' + (i + 1), folder_id: 20, size: 100,
   }));
@@ -37,7 +37,7 @@ function fixture(failedSource) {
     [base + '/folders', [{ id: 20, full_name: 'course files/Biology' }]],
   ]);
   const objects = new Map([
-    [base + '?include[]=syllabus_body', { name: 'Biology', syllabus_body: '<a href="/files/8">Syllabus</a>' }],
+    [base + '?include[]=syllabus_body', course],
     [base + '/pages/habitats', { title: 'Habitats', body: '<img src="/files/2/preview">' }],
     ['/api/quiz/v1/courses/7/quizzes/5', { title: 'New', instructions: '<a href="/files/1">Lab</a>' }],
   ]);
@@ -71,6 +71,20 @@ test('a failed content request preserves known links and marks the rest for revi
   assert.equal(result.files[1].status, 'unverified');
   assert.equal(result.files[9].status, 'unverified');
   assert.equal(result.coverage.find(s => s.name === 'Pages').failures, 1);
+});
+
+test('an empty syllabus counts as checked, but an omitted syllabus keeps coverage incomplete', async () => {
+  for (const value of [null, '']) {
+    const result = await audit(fixture(undefined, { name: 'Biology', syllabus_body: value }), '7');
+    assert.equal(result.incomplete, false);
+    assert.equal(result.coverage.find(section => section.name === 'Syllabus').count, 1);
+    assert.equal(result.files.find(file => file.id === '8').status, 'unused');
+  }
+  const result = await audit(fixture(undefined, { name: 'Biology' }), '7');
+  assert.equal(result.incomplete, true);
+  assert.equal(result.files.find(file => file.id === '8').status, 'unverified');
+  assert.equal(result.files.find(file => file.id === '1').status, 'linked');
+  assert.match(result.coverage.find(section => section.name === 'Syllabus').message, /Allow Include Parameters/);
 });
 
 test('follows Canvas next links and rejects pagination redirects to another origin', async () => {

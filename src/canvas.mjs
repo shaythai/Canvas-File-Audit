@@ -156,7 +156,9 @@ export async function audit(canvas, courseId) {
 
   await section('Syllabus', async status => {
     ({ data: course } = await canvas.get(root + '?include[]=syllabus_body'));
-    if (!Object.hasOwn(course, 'syllabus_body')) throw new Error('Canvas did not return the syllabus body.');
+    if (!Object.hasOwn(course, 'syllabus_body')) {
+      throw new Error('Canvas omitted the syllabus. Ask your Canvas admin to enable Allow Include Parameters on the Canvas API Developer Key, then reopen File Audit from the course.');
+    }
     scan('Syllabus', 'Course syllabus', coursePath + '/assignments/syllabus', course.syllabus_body);
     status.count = 1;
   });
