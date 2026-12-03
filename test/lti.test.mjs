@@ -17,6 +17,50 @@ function withCookie(header) {
   return { headers: { cookie: header.split(';')[0] } };
 }
 
+test('selects the issuer and SSO endpoints for Canvas Beta and Test tenants', () => {
+  for (const environment of ['beta', 'test']) {
+    const expectedIssuer = 'https://canvas.' + environment + '.instructure.com';
+    const expectedSso = 'https://sso.' + environment + '.canvaslms.com';
+    for (const config of [
+      settings({ CANVAS_ORIGIN: 'https://school.' + environment + '.instructure.com' }),
+      settings({ CANVAS_ORIGIN: 'https://canvas.example.edu', LTI_ISSUER: expectedIssuer }),
+    ]) {
+      assert.equal(config.issuer, expectedIssuer);
+      assert.equal(config.authorize, expectedSso + '/api/lti/authorize_redirect');
+      assert.equal(config.keys, expectedSso + '/api/lti/security/jwks');
+    }
+  }
+  assert.equal(settings({ CANVAS_ORIGIN: canvasOrigin }).issuer, issuer);
+  const custom = settings({
+    CANVAS_ORIGIN: 'https://school.beta.instructure.com',
+    LTI_ISSUER: 'https://canvas.example.edu',
+    LTI_AUTHORIZE_URL: 'https://canvas.example.edu/auth',
+    LTI_JWKS_URL: 'https://canvas.example.edu/jwks',
+  });
+  assert.equal(custom.issuer, 'https://canvas.example.edu');
+  assert.equal(custom.authorize, 'https://canvas.example.edu/auth');
+  assert.equal(custom.keys, 'https://canvas.example.edu/jwks');
+});
+
+test('explains rejected login settings and uses a fixed redirect with no target hint', () => {
+  const routes = launchRoutes(settings({
+    APP_ORIGIN: appOrigin, CANVAS_ORIGIN: 'https://school.beta.instructure.com', LTI_CLIENT_ID: client,
+    LTI_DEPLOYMENT_IDS: deployment, CANVAS_API_CLIENT_ID: 'api', CANVAS_API_CLIENT_SECRET: 'fixture',
+  }));
+  const beta = { iss: 'https://canvas.beta.instructure.com', login_hint: 'fixture' };
+  const call = overrides => routes.login(new URLSearchParams({ ...beta, ...overrides }));
+  assert.throws(() => call({ iss: issuer }), /LTI_ISSUER/);
+  assert.throws(() => call({ client_id: 'other' }), /LTI_CLIENT_ID/);
+  assert.throws(() => call({ target_link_uri: target + '/' }), /APP_ORIGIN/);
+  assert.throws(() => call({ login_hint: '' }), /did not supply a login hint/);
+  for (const field of ['deployment_id', 'lti_deployment_id']) {
+    assert.throws(() => call({ [field]: 'other' }), /LTI_DEPLOYMENT_IDS/);
+    const redirect = new URL(call({ [field]: deployment }).location);
+    assert.equal(redirect.origin, 'https://sso.beta.canvaslms.com');
+    assert.equal(redirect.searchParams.get('redirect_uri'), target);
+  }
+});
+
 test('validates signed instructor launch, one-time state, OAuth identity and isolated session', async () => {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const original = globalThis.fetch;
