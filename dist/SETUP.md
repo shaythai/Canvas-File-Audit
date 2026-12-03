@@ -7,9 +7,19 @@ Canvas File Audit opens from an instructor’s course navigation. LTI 1.3 verifi
 Deploy the included Dockerfile or run the app on Node.js 22 or later. For a Node deployment, run `npm ci`, copy `.env.example` to `.env`, and run `npm start`. On Docker, provide those settings as runtime environment variables.
 
 - Set `APP_ORIGIN` to the app’s public HTTPS origin, for example `https://file-audit.example.edu`. Terminate TLS at your hosting provider or reverse proxy and forward requests to the application port, which defaults to 3000. Allow up to 200 seconds for scan requests.
-- Set `CANVAS_ORIGIN` to your school’s Canvas HTTPS origin. The sample issuer, authorization URL, and JWKS URL are for Instructure-hosted production Canvas. For beta, test, or self-hosted Canvas, set `LTI_ISSUER`, `LTI_AUTHORIZE_URL`, and `LTI_JWKS_URL` to your environment’s trusted values.
+- Set `CANVAS_ORIGIN` to the Canvas HTTPS origin where you installed File Audit. Standard `school.beta.instructure.com` and `school.test.instructure.com` tenant domains select the matching LTI issuer and SSO endpoints. Explicit environment variables override those defaults. For a custom sandbox domain, set the values below. For self-hosted Canvas, use your instance’s issuer, authorization URL, and signing-key URL.
 - Keep the Canvas client secret in your host’s secret settings or a local untracked `.env`. Run a single Node process. Browser transactions and access tokens are held in process memory and expire, and a restart requires instructors to relaunch from Canvas. The app discards the refresh token. It does not persist scan results or download file contents.
 - Keep `/lti/login`, `/lti/launch`, `/oauth/callback`, `/lti/jwks`, and `/lti/config.json` reachable at the public origin. Canvas authentication protects the live audit; the public home page contains only sample data. The Canvas course navigation entry opens in a new tab.
+
+### Instructure-hosted LTI settings
+
+| Runtime variable | Beta | Test |
+| --- | --- | --- |
+| `LTI_ISSUER` | `https://canvas.beta.instructure.com` | `https://canvas.test.instructure.com` |
+| `LTI_AUTHORIZE_URL` | `https://sso.beta.canvaslms.com/api/lti/authorize_redirect` | `https://sso.test.canvaslms.com/api/lti/authorize_redirect` |
+| `LTI_JWKS_URL` | `https://sso.beta.canvaslms.com/api/lti/security/jwks` | `https://sso.test.canvaslms.com/api/lti/security/jwks` |
+
+Use the keys and deployment ID visible in the same Canvas environment. After editing runtime variables in Sevalla, redeploy and reopen File Audit from the course navigation. If you use an earlier kit and see “Canvas sent an unrecognized login request,” set all three variables explicitly, then check the LTI client ID, deployment ID, and configured launch URL if the error persists.
 
 ## Register the LTI Developer Key
 

@@ -31,12 +31,17 @@ function httpsUrl(value, name, requireOrigin = false) {
 }
 
 export function settings(env) {
+  const canvas = env.CANVAS_ORIGIN ? httpsUrl(env.CANVAS_ORIGIN, 'CANVAS_ORIGIN', true) : null;
+  const tenantEnvironment = canvas?.hostname.match(/\.(beta|test)\.instructure\.com$/)?.[1];
+  const issuer = env.LTI_ISSUER || (tenantEnvironment ? 'https://canvas.' + tenantEnvironment + '.instructure.com' : 'https://canvas.instructure.com');
+  const hostedEnvironment = issuer.match(/^https:\/\/canvas\.(beta|test)\.instructure\.com$/)?.[1];
+  const sso = 'https://sso.' + (hostedEnvironment ? hostedEnvironment + '.' : '') + 'canvaslms.com';
   const config = {
     publicOrigin: env.APP_ORIGIN ? httpsUrl(env.APP_ORIGIN, 'APP_ORIGIN', true).origin : null,
-    origin: env.CANVAS_ORIGIN ? httpsUrl(env.CANVAS_ORIGIN, 'CANVAS_ORIGIN', true).origin : null,
-    issuer: env.LTI_ISSUER || 'https://canvas.instructure.com',
-    authorize: httpsUrl(env.LTI_AUTHORIZE_URL || 'https://sso.canvaslms.com/api/lti/authorize_redirect', 'LTI_AUTHORIZE_URL').href,
-    keys: httpsUrl(env.LTI_JWKS_URL || 'https://sso.canvaslms.com/api/lti/security/jwks', 'LTI_JWKS_URL').href,
+    origin: canvas?.origin ?? null,
+    issuer,
+    authorize: httpsUrl(env.LTI_AUTHORIZE_URL || sso + '/api/lti/authorize_redirect', 'LTI_AUTHORIZE_URL').href,
+    keys: httpsUrl(env.LTI_JWKS_URL || sso + '/api/lti/security/jwks', 'LTI_JWKS_URL').href,
     client: env.LTI_CLIENT_ID,
     deployments: new Set((env.LTI_DEPLOYMENT_IDS || '').split(',').map(s => s.trim()).filter(Boolean)),
     oauthClient: env.CANVAS_API_CLIENT_ID,
@@ -166,17 +171,29 @@ export function launchRoutes(config) {
     jwk,
     login(params) {
       requireReady();
-      if (params.get('iss') !== config.issuer || (params.has('client_id') && params.get('client_id') !== config.client) ||
-          params.get('target_link_uri') !== config.publicOrigin + '/lti/launch' || !params.get('login_hint') ||
-          (params.has('lti_deployment_id') && !config.deployments.has(params.get('lti_deployment_id')))) {
-        throw new HttpError(400, 'Canvas sent an unrecognized login request.');
+      const target = config.publicOrigin + '/lti/launch';
+      if (params.get('iss') !== config.issuer) {
+        throw new HttpError(400, 'The Canvas issuer did not match. Check LTI_ISSUER for the Canvas environment you launched from.');
+      }
+      if (params.has('client_id') && params.get('client_id') !== config.client) {
+        throw new HttpError(400, 'The Canvas LTI client ID did not match. Check LTI_CLIENT_ID against the LTI Developer Key in this Canvas environment.');
+      }
+      if (params.has('target_link_uri') && params.get('target_link_uri') !== target) {
+        throw new HttpError(400, 'The Canvas launch URL did not match. Check APP_ORIGIN and the target URL in the LTI key and course placement.');
+      }
+      if (!params.get('login_hint')) {
+        throw new HttpError(400, 'Canvas did not supply a login hint. Open File Audit from your Canvas course navigation.');
+      }
+      const deploymentHints = [...params.getAll('deployment_id'), ...params.getAll('lti_deployment_id')];
+      if (deploymentHints.some(id => !config.deployments.has(id))) {
+        throw new HttpError(400, 'The Canvas deployment ID did not match. Check LTI_DEPLOYMENT_IDS against the installed app in this Canvas environment.');
       }
       const state = random(), nonce = random(), browser = random(), lifetime = 300;
       put(loginState, state, { nonce, browser }, lifetime);
       const uri = new URL(config.authorize);
       for (const [key, value] of Object.entries({
         scope: 'openid', response_type: 'id_token', response_mode: 'form_post', prompt: 'none',
-        client_id: config.client, redirect_uri: config.publicOrigin + '/lti/launch',
+        client_id: config.client, redirect_uri: target,
         login_hint: params.get('login_hint'), state, nonce,
       })) uri.searchParams.set(key, value);
       if (params.has('lti_message_hint')) uri.searchParams.set('lti_message_hint', params.get('lti_message_hint'));
