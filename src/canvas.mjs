@@ -73,22 +73,27 @@ export class Canvas {
   }
 }
 
+function canvasFileId(value, courseId, base) {
+  value = String(value || '').trim();
+  if (!value || value.startsWith('#')) return;
+  let url;
+  try { url = new URL(value, base); } catch { return; }
+  if (url.origin !== base.origin || url.username || url.password) return;
+  let path;
+  try { path = decodeURIComponent(url.pathname); } catch { return; }
+  const match = path.match(/^\/(?:api\/v1\/)?(?:(courses|groups|users)\/(\d+)\/)?files\/(\d+)(?:\/|$)/i);
+  if (!match) return;
+  const [, contextType, id, fileId] = match;
+  if (contextType && (contextType.toLowerCase() !== 'courses' || id !== courseId)) return;
+  return fileId;
+}
+
 export function fileReferences(html, courseId, origin, sourcePath) {
   const references = new Set();
   const base = new URL(sourcePath, origin);
   function link(value) {
-    value = String(value || '').trim();
-    if (!value || value.startsWith('#')) return;
-    let url;
-    try { url = new URL(value, base); } catch { return; }
-    if (url.origin !== origin || url.username || url.password) return;
-    let path;
-    try { path = decodeURIComponent(url.pathname); } catch { return; }
-    const match = path.match(/^\/(?:api\/v1\/)?(?:(courses|groups|users)\/(\d+)\/)?files\/(\d+)(?:\/|$)/i);
-    if (!match) return;
-    const [, contextType, id, fileId] = match;
-    if (contextType && (contextType.toLowerCase() !== 'courses' || id !== courseId)) return;
-    references.add(fileId);
+    const id = canvasFileId(value, courseId, base);
+    if (id) references.add(id);
   }
   const parser = new Parser({
     onopentag(_name, attrs) {
@@ -164,8 +169,8 @@ export async function audit(canvas, courseId) {
   });
   await section('Assignments', async status => {
     await each(await canvas.list(root + '/assignments'), status, a => {
+      if (a.is_quiz_lti_assignment === true) newQuizzes.push(a);
       if (!Object.hasOwn(a, 'description')) throw new Error('Canvas did not return an assignment description.');
-      if (a.is_quiz_assignment) newQuizzes.push(a);
       scan('Assignment', a.name, coursePath + '/assignments/' + a.id, a.description);
     });
   });
@@ -223,13 +228,14 @@ export async function audit(canvas, courseId) {
     });
   });
   await section('New Quizzes', async status => {
-    function richContent(value, title, path) {
+    function richContent(value, source, base, field) {
       if (typeof value === 'string') {
-        if (value.includes('<')) scan('New quiz', title, path, value);
+        if (value.includes('<')) scan(source.kind, source.title, source.path, value);
+        else if (field === 'image_url') add(canvasFileId(value, courseId, base), source);
         return;
       }
       if (value && typeof value === 'object') {
-        for (const child of Object.values(value)) richContent(child, title, path);
+        for (const [key, child] of Object.entries(value)) richContent(child, source, base, key);
       }
     }
     await each(newQuizzes, status, async assignment => {
@@ -238,13 +244,18 @@ export async function audit(canvas, courseId) {
       const quizPath = '/api/quiz/v1/courses/' + courseId + '/quizzes/' + assignment.id;
       const { data } = await canvas.get(quizPath);
       if (!Object.hasOwn(data, 'instructions')) throw new Error('Canvas did not return the New Quiz instructions.');
-      scan('New quiz', data.title || assignment.name, path, data.instructions);
+      const source = { kind: 'New quiz', title: data.title || assignment.name || 'New quiz', path };
+      scan(source.kind, source.title, source.path, data.instructions);
       const items = await canvas.list(quizPath + '/items');
+      const base = new URL(path, canvas.origin);
       for (const item of items) {
-        richContent(item.entry, data.title || assignment.name, path);
+        richContent(item.entry, source, base);
       }
       if (items.some(item => /bank/i.test(item.entry_type))) {
         throw new Error('A New Quiz uses an item bank that the API may not fully expose.');
+      }
+      if (items.some(item => !item.entry || typeof item.entry !== 'object')) {
+        throw new Error('Canvas did not return the content for one or more New Quiz items.');
       }
     });
   });
