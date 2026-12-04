@@ -59,6 +59,8 @@ On the API Developer Key used by `CANVAS_API_CLIENT_ID`, open **Edit**, check **
 
 The scanner checks Canvas file links and embeds in assignment descriptions, pages, discussion and announcement prompts and attachments, the syllabus, direct module file items, and quiz content returned by the Classic and New Quizzes APIs. It includes unpublished content when the instructor’s Canvas API permissions make it available.
 
+For New Quizzes, the scanner checks question HTML and image URLs supplied in the quiz item data. An image can count as a course-file reference when the API response identifies a file in that course. Images hosted separately by New Quizzes do not establish a link to a course file. [New Quiz Items API](https://developerdocs.instructure.com/services/canvas/resources/new_quiz_items)
+
 **No references** means the scanner found no link in the supported sources it could read. Links inside uploaded documents, content in other courses, discussion replies, student work, third-party tools, and question bank content the API does not expose are outside the scan. If a supported source fails or a quiz may contain unexposed bank questions, files without detected links get **Needs review** status. The app never modifies Canvas files or course content.
 
 - [Canvas LTI Developer Key configuration](https://developerdocs.instructure.com/services/canvas/external-tools/lti/file.lti_dev_key_config)

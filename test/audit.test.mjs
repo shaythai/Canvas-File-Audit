@@ -20,12 +20,16 @@ test('detects Canvas links, embeds, and API endpoints without counting unrelated
 });
 
 function fixture(failedSource, course = { name: 'Biology', syllabus_body: '<a href="/files/8">Syllabus</a>' }) {
-  const inventory = Array.from({ length: 10 }, (_, i) => ({
+  const inventory = Array.from({ length: 11 }, (_, i) => ({
     id: i + 1, display_name: 'File ' + (i + 1), folder_id: 20, size: 100,
   }));
   const lists = new Map([
     [base + '/files', inventory],
-    [base + '/assignments', [{ id: 2, name: 'Lab', description: '<a href="/files/1">Lab guide</a>' }, { id: 5, is_quiz_assignment: true, description: null }]],
+    [base + '/assignments', [
+      { id: 2, name: 'Lab', description: '<a href="/files/1">Lab guide</a>' },
+      { id: 5, is_quiz_assignment: false, is_quiz_lti_assignment: true, description: null },
+      { id: 12, is_quiz_assignment: true, description: null },
+    ]],
     [base + '/pages', [{ url: 'habitats' }]],
     [base + '/discussion_topics?exclude_announcements=true', [{ id: 2, title: 'Discuss', message: '', attachment: { id: 3 } }]],
     [base + '/discussion_topics?only_announcements=true', [{ id: 3, title: 'Announcement', message: '<a href="/files/4"></a>' }]],
@@ -33,7 +37,16 @@ function fixture(failedSource, course = { name: 'Biology', syllabus_body: '<a hr
     [base + '/modules/8/items', [{ id: 9, type: 'File', content_id: 5, title: 'Diagram' }]],
     [base + '/quizzes', [{ id: 6, title: 'Classic', description: '<img src="/files/6/preview">', question_count: 1 }]],
     [base + '/quizzes/6/questions', [{ question_text: '<a href="/files/7"></a>' }]],
-    ['/api/quiz/v1/courses/7/quizzes/5/items', [{ entry_type: 'Item', entry: { feedback: { neutral: '<img src="/files/9">' } } }]],
+    ['/api/quiz/v1/courses/7/quizzes/5/items', [
+      {
+        entry_type: 'Item',
+        entry: {
+          item_body: '<p>Identify the organelle.</p><img src="/courses/7/files/9/preview">',
+          interaction_data: { image_url: '/api/v1/courses/7/files/11' },
+        },
+      },
+      { entry_type: 'Item', entry: { interaction_data: { image_url: 'https://quiz-storage.example/files/10' } } },
+    ]],
     [base + '/folders', [{ id: 20, full_name: 'course files/Biology' }]],
   ]);
   const objects = new Map([
@@ -62,6 +75,12 @@ test('audits all sources and detects the only unreferenced file', async () => {
   assert.deepEqual(result.files[0].references.map(ref => ref.kind), ['Assignment', 'New quiz']);
   assert.equal(result.files[4].references[0].url, origin + '/courses/7/modules/items/9');
   assert.equal(result.files[9].folder, 'Biology');
+  assert.equal(result.coverage.find(section => section.name === 'New Quizzes').count, 1);
+  for (const id of ['9', '11']) {
+    const file = result.files.find(file => file.id === id);
+    assert.equal(file.status, 'linked');
+    assert.deepEqual(file.references, [{ kind: 'New quiz', title: 'New', url: origin + '/courses/7/assignments/5' }]);
+  }
 });
 
 test('a failed content request preserves known links and marks the rest for review', async () => {
